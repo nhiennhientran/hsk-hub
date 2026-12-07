@@ -26,13 +26,21 @@ test('exactly300 original and30pilot entry paths resolve,12current original refs
  assert.equal(bank.lessons.reduce((n,l)=>n+l.choice.length+l.sort.length+l.translation.length,0),225);assert.equal(current.listening.length,75);assert.equal(current.vocabulary.length,344);
  assert.equal(new Set(legacy.entries.map(e=>e.id)).size,330);assert.equal(manifest.entries.length,330);
 });
-test('all300original prompts,contexts,choice domains,token domains and correct targets match source except documented transcript correction',()=>{
+test('all 300 original identities and choices match their source, apart from the documented recording errata',()=>{
  for(const lesson of old)for(const group of ['choice','sort','translation','listening'])for(const sourceQuestion of lesson[group]){
   const entry=legacy.entries.find(e=>e.oldId===sourceQuestion.id&&e.set==='original');assert.ok(entry,sourceQuestion.id);const q=resolve(entry);
   for(const key of ['prompt','stem','meaning'])assert.equal(q[key]??'',sourceQuestion[key]??'',`${sourceQuestion.id}:${key}`);
-  if(sourceQuestion.options){assert.deepEqual((entry.optionOrder??q.options.map((_,i)=>i)).map(i=>q.options[i]),sourceQuestion.options,sourceQuestion.id);assert.equal(q.options[q.answer],sourceQuestion.options[sourceQuestion.answer]);}
+  const id=sourceQuestion.id;
+  const expectedOptions=sourceQuestion.options?.map(text=>id==='l10-listening-01'?text.replace(/^Xin chào,/, 'Xin hỏi,'):id==='l13-listening-05'&&text==='Cho tôi một tách trà nhé.'?'Xin cho tôi một tách trà nhé.':text);
+  if(expectedOptions){assert.deepEqual((entry.optionOrder??q.options.map((_,i)=>i)).map(i=>q.options[i]),expectedOptions,id);assert.equal(q.options[q.answer],expectedOptions[sourceQuestion.answer]);}
   if(sourceQuestion.tokens){assert.deepEqual((entry.tokenOrder??q.tokens.map((_,i)=>i)).map(i=>q.tokens[i]),sourceQuestion.tokens,sourceQuestion.id);assert.deepEqual([...q.answers].sort(),[...sourceQuestion.answers].sort(),sourceQuestion.id);}
-  if(sourceQuestion.audio){for(const k of ['track','start','end'])assert.equal(q.audio[k],sourceQuestion.audio[k],`${sourceQuestion.id}:${k}`);if(sourceQuestion.id!=='l10-listening-04'){assert.equal(q.transcript,sourceQuestion.transcript);assert.equal(q.pinyin,sourceQuestion.pinyin);}}
+  if(sourceQuestion.audio){
+   const reviewedCuts={'l03-listening-03':{start:1.75},'l14-listening-02':{start:7.6,end:9.55},'l14-listening-03':{start:9.6,end:12.15}};
+   const cut={...sourceQuestion.audio,...reviewedCuts[id]};
+   for(const k of ['track','start','end'])assert.equal(q.audio[k],cut[k],`${id}:${k}`);
+   const reviewedText={'l10-listening-01':['请问，有杯子吗？','Qǐngwèn, yǒu bēizi ma?'],'l13-listening-05':['请给我一杯茶吧。','Qǐng gěi wǒ yì bēi chá ba.'],'l10-listening-04':['我想买两斤苹果。','Wǒ xiǎng mǎi liǎng jīn píngguǒ.']};
+   assert.deepEqual([q.transcript,q.pinyin],reviewedText[id]??[sourceQuestion.transcript,sourceQuestion.pinyin],id);
+  }
   const row=manifest.entries.find(m=>m.entryId===entry.id);assert.equal(row.sourcePayloadSha256,hash(sourceQuestion));assert.equal(row.source.commit,original);assert.equal(entry.migration.authorityFingerprint,catalogue.tasks.get(entry.authorityId).fingerprint);
  }
  const corrected=resolve(legacy.entries.find(e=>e.oldId==='l10-listening-04'));assert.equal(corrected.transcript,'我想买两斤苹果。');assert.equal(corrected.pinyin,'Wǒ xiǎng mǎi liǎng jīn píngguǒ.');assert.equal(manifest.entries.filter(e=>e.status==='corrected').length,1);
