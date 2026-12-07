@@ -175,3 +175,19 @@ for (const [lesson, first, next] of [[13, 0, 2], [14, 1, 2]] as const) {
     await expect(active.locator('.homework-actions button').nth(1)).toBeDisabled();
   });
 }
+
+test('L13 sorting keeps the old real mark after reload, accepts the alternative on redo, retains both receipts', async ({ page }) => {
+  const original = bank[12]!, target = original.sort[4]!, old = blankHomework30();
+  const sortAnswers = Object.fromEntries(original.sort.map(q=>[q.id, q.id===target.id?[0,1,4,3,2]:ordered(q)]));
+  homework30Group(old,13,'sort').draft=sortAnswers;
+  expect(submitHomework30(old,original,'sort',at).correct).toBe(4);
+  const data={...seed(),homework30:old};
+  await login(page,data); await page.goto('/#/homework?lesson=13&part=sort&version=30-v1'); await ready(page,'sort');
+  await expect(page.locator('#homework-attempt-summary')).toContainText('4 / 5');
+  await expect(page.locator(`[data-question-id="${target.id}"]`)).toContainText('旧版当时未接受');
+  await page.locator('#restart-homework').click();
+  for (const q of original.sort) for(const i of sortAnswers[q.id]!) await page.locator(`[data-sort-add="${q.id}"][data-token-index="${i}"]`).click();
+  await page.locator('#submit-homework').click();await saved(page);await page.reload();await ready(page,'sort');
+  await page.locator('#receipt-first').click();await expect(page.locator('[data-receipt-score]')).toContainText('4/5');
+  await page.locator('#receipt-version').selectOption('latest');await expect(page.locator('[data-receipt-score]')).toContainText('5/5');
+});

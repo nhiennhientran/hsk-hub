@@ -30,6 +30,37 @@ test('domain rules match pinned bodies except approved navigation, search and li
     assert.equal(createHash('sha256').update(source).digest('hex'), item.sha256);
     const start = source.indexOf("  'use strict';", source.indexOf('})(typeof window')) + "  'use strict';\n".length;
     let expected = source.slice(start, source.lastIndexOf('\n});')).replace(/^  return \{/m, '  export default {');
+    if (item.module === 'src/domain/homework/engine.js') {
+      // Pin only the three consequences of the previously approved free-entry rule:
+      // entering a part, validating past standalone submissions, and restoring them.
+      const allowed = [
+        [`    if (kind === 'choice' || kind === 'listening') return true;
+    const position = PATH.indexOf(kind);
+    return position > 0 && PATH.slice(0, position).every(previous =>
+      state.lessons[id]?.[previous]?.completed === true && !!state.lessons[id][previous].first);`, '    return true;'],
+        [`    for (const [lesson, row] of Object.entries(state.lessons)) {
+      for (const kind of PATH) {
+        if (row[kind]?.first && !canOpen(state, lesson, kind)) fail('Thứ tự hoàn thành bài tập không hợp lệ.');
+      }
+    }
+`, ''],
+        [`    for (const [lesson, row] of Object.entries(state.lessons)) {
+      const target = row.sort;
+      if (target?.first && !canOpen(state, lesson, 'sort')) {
+        target.first = null; target.latest = null; target.attempt = null;
+        target.completed = false; target.history = [];
+        const label = lesson + ':sort';
+        migration.heldGroups.push(label);
+        migration.restoredGroups = migration.restoredGroups.filter(item => item !== label);
+      }
+    }
+`, '']
+      ];
+      for (const [before, after] of allowed) {
+        assert.equal(expected.split(before).length - 1, 1, 'Frozen homework exception must match exactly once.');
+        expected = expected.replace(before, after);
+      }
+    }
     if (item.module === 'src/domain/practice/engine.js') {
       expected = withVocabularySearch(expected);
       // Keep the full-body guard. Only these exact approved differences are allowed;
@@ -57,6 +88,17 @@ test('domain rules match pinned bodies except approved navigation, search and li
   }
   assert.equal(homework.MAX_BACKUP_BYTES, 192 * 1024 * 1024);
   assert.equal(practice.MAX_BACKUP_BYTES, 4 * 1024 * 1024);
+});
+
+test('legacy homework permits valid standalone parts but still rejects invalid routes and states', () => {
+  const clean=homework.blank();
+  for (const lesson of [1,7,15]) for (const kind of ['choice','sort','translation'])
+    assert.equal(homework.canOpen(clean,lesson,kind),true);
+  for (const id of [0,16,1.5,'13x']) assert.equal(homework.canOpen(clean,id,'sort'),false);
+  for (const state of [null,{}, {...clean,app:'other'}, {...clean,schema:-1}, {...clean,lessons:null}])
+    assert.equal(homework.canOpen(state,13,'sort'),false);
+  assert.equal(homework.canOpen(clean,13,'unknown'),false);
+  assert.deepEqual(clean.lessons,{});
 });
 
 test('real nonempty old records retain reading, first/latest, submitted translations, redo drafts and recovery raw', () => {
