@@ -1,3 +1,4 @@
+import { homework30AtFingerprint } from '../../services/content/sorting-errata.ts';
 /** Versioned adapter. The frozen stage2 engine still owns legacy submissions. */
 import legacy from '../homework/engine.js';
 import type { Answer, HomeworkAttempt, HomeworkGroup } from '../types.ts';
@@ -96,7 +97,9 @@ export function validateHomework30(input: unknown, bank: readonly Homework30Less
         if (value === null) return null;
         if (!record(value) || !record(value.answers) || !stamp(value.at)) fail();
         exact(value, ['assessment', 'answers', 'results', 'correct', 'total', 'at', 'questionFingerprints']);
-        const expected = makeAttempt(part, questions, value.answers as Record<string, Answer>, value.at);
+        const fingerprints = value.questionFingerprints;
+        if (!record(fingerprints)) fail();
+        const expected = makeAttempt(part, questions.map(q => homework30AtFingerprint(q, fingerprints[q.id])), value.answers as Record<string, Answer>, value.at);
         if (!same(value, expected)) fail();
         return expected;
       };

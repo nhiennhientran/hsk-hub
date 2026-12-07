@@ -91,7 +91,7 @@ export function openBackupPanel(providers:BackupProvider[],legacy:Record<string,
   const title=el('h2',copy('学习记录备份','Sao lưu dữ liệu học tập'));
   title.id='unified-backup-title';
   dialog.setAttribute('aria-labelledby',title.id);
-  body.append(title,el('p',copy('记录只保存在浏览器中。换设备前请下载备份；可逐级预览并恢复。','Dữ liệu chỉ lưu trong trình duyệt. Tải bản sao lưu trước khi đổi thiết bị; có thể xem trước và khôi phục từng cấp.')));
+  body.append(title,el('p',copy('记录只保存在浏览器中。可预览并逐级恢复现行课程。导出文件还附带本浏览器旧二、三级的原始记录，仅供留存；恢复按钮不会写入这些旧记录，换设备后也不会自动出现。','Dữ liệu chỉ lưu trong trình duyệt. Có thể xem trước và khôi phục từng cấp của chương trình hiện tại. Tệp xuất kèm dữ liệu gốc HSK 2, 3 bản cũ trong trình duyệt chỉ để lưu giữ; nút khôi phục không nhập phần này, kể cả khi đổi thiết bị.')));
   const message=el('p');
   message.setAttribute('role','status');
   message.setAttribute('aria-live','polite');
@@ -151,12 +151,12 @@ export function openBackupPanel(providers:BackupProvider[],legacy:Record<string,
   let readId=0,selection=new AbortController();
   file.onchange=async()=>{
     const chosen=file.files?.[0];
-    if(!chosen)return;
     const id=++readId;
     selection.abort();
     selection=new AbortController();
     previews.replaceChildren();
     message.replaceChildren();
+    if(!chosen)return;
     try{
       if(chosen.size>32*1024*1024)throw Error('备份超过32MB · Tệp sao lưu vượt 32MB');
       const value=JSON.parse(await chosen.text());

@@ -5,7 +5,7 @@ export interface Line extends Copy { id:string; speaker:string; py:string; sourc
 export interface Word { supplementarySyllabus?:boolean;appendixSource?:Source;id:string; zh:string; py:string; vi:string; pos:string; sourceText:number; audioTrack:string; source:Source }
 export type Part = 'vocabGrammar'|'ordering'|'listening'|'translationChoice'|'writing';
 export type Answer = number | number[] | string;
-export interface Question { id:string; part:Part; prompt:Copy; stem?:string; options?:string[]; tokens?:string[]; answer?:number|number[]; audioTrack?:string; source:Source; focus:string; explanation?:Copy }
+export interface Question { id:string; part:Part; prompt:Copy; stem?:string; options?:string[]; choiceOrder?:number[]; tokens?:string[]; acceptedOrders?:number[][]; answer?:number|number[]; audioTrack?:string; source:Source; focus:string; explanation?:Copy }
 export interface Lesson {
  schemaVersion:1; courseId:CourseId; version:'2026.1'; number:number; id:string; title:Copy & {py:string};
  source:{startPdfPage:number;endPdfPage:number;startPrintedPage:number;endPrintedPage:number};

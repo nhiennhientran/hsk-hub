@@ -2,6 +2,8 @@ export const AUDIO_RATES = [0.65, 0.75, 1, 1.25, 1.5] as const;
 export type AudioStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
 export type AudioRequest = Readonly<{
   url: string;
+  /** Ephemeral requester identity; never used as a curriculum identifier. */
+  owner?: symbol;
   label: string;
   start?: number;
   end?: number;

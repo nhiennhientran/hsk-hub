@@ -1,7 +1,9 @@
+import { homework30AtFingerprint } from '../../services/content/sorting-errata.ts';
+import { createHomeworkCardAudio } from './card-audio.ts';
 import { projectHomeworkQuestion } from '../../services/content/vi-presentation-state.ts';
 import type { Homework30Part } from '../../domain/homework30/engine.ts';
 import type { FeatureModule } from '../../app/contracts.ts';
-import { HOMEWORK30_PARTS as PARTS } from '../../domain/homework30/engine.ts';
+import { HOMEWORK30_PARTS as PARTS, homework30Check } from '../../domain/homework30/engine.ts';
 import { bilingualText, setBilingual, type BilingualCopy } from '../../app/bilingual.ts';
 import { assignmentSaveCopy, assignmentSaveFailed } from '../../app/i18n/homework.ts';
 import { homework30Copy as copy, homework30Parts as homeworkParts } from '../../app/i18n/homework30.ts';
@@ -47,7 +49,7 @@ export const mountHomework30: FeatureModule['mount'] = (host, context) => {
   let collectDraft = () => {};
   let receipt: ReturnType<typeof createReceipt> | undefined;
   let formLifetime: AbortController | undefined;
-  let activeAudio: import('../../services/audio/index.ts').AudioService | undefined;
+  let activeAudio: ReturnType<typeof createHomeworkCardAudio> | undefined;
   const ready = loadCourseIndex(lifetime.signal).then(async lessons => {
     if (left || lifetime.signal.aborted) return;
     const found = lessons.find(row => row.id === context.route.lesson);
@@ -180,13 +182,19 @@ export const mountHomework30: FeatureModule['mount'] = (host, context) => {
       const model = homework.read(); const attempt = model.group?.attempt;
       if (!attempt || question.kind === 'translation') return;
       const correct = attempt.results?.[question.id] === true;
+      const original = homework30AtFingerprint(question, attempt.questionFingerprints[question.id]);
       const result = element('div'); result.className = `homework-feedback ${correct ? 'is-correct' : 'is-incorrect'}`; result.dataset.homeworkFeedback = '';
       result.append(element('strong', correct ? copy.correct : copy.incorrect));
       if (question.kind === 'choice' || question.kind === 'listening') {
         result.append(element('p', `${bilingualText(copy.answer)}: ${question.options[question.answer]}`));
         const selected = attempt.answers[question.id];
         if (typeof selected === 'number' && question.optionFeedback?.[selected]) result.append(element('p', question.optionFeedback[selected]));
-      } else result.append(element('p', `${bilingualText(copy.suitableSentence)}: ${question.answers.join(' / ')}`));
+      } else {
+        result.append(element('p', `${bilingualText(copy.suitableSentence)}: ${question.answers.join(' / ')}`));
+        if (!correct && original !== question && homework30Check(question, attempt.answers[question.id])) {
+          result.append(element('p', { zh: '旧版当时未接受这个语序。现在这句也算正确，原提交分数不变。', vi: 'Phiên bản cũ chưa chấp nhận trật tự này. Hiện nay câu này cũng đúng; điểm của lần nộp trước được giữ nguyên.' }));
+        }
+      }
       result.append(element('p', question.explanation)); card.append(result);
     }
     function renderSort(question: SortQuestion, card: HTMLElement, readonly: boolean, signal: AbortSignal): void {
@@ -231,6 +239,7 @@ export const mountHomework30: FeatureModule['mount'] = (host, context) => {
     function renderExercise(): void {
       formLifetime?.abort(); formLifetime = new AbortController();
       const signal = formLifetime.signal;
+      const cards = activeAudio = createHomeworkCardAudio(async () => context.audio?.(), signal);
       composing.clear(); invalid.clear(); textareaCollectors.clear(); exercise.replaceChildren();
       const model = homework.read();
       const partHeading = element('h2', homeworkParts[part]); partHeading.className = 'homework-part-heading'; exercise.append(partHeading);
@@ -251,21 +260,19 @@ export const mountHomework30: FeatureModule['mount'] = (host, context) => {
         if (question.kind === 'listening') {
           const player = element('div'); player.className = 'homework-actions';
           const status = element('p'); status.setAttribute('role', 'status');
-          let playerEvents = () => {};
           const play = element('button', copy.play); play.type = 'button'; play.dataset.homeworkAudio = question.id;
-          const pause = element('button', copy.pause); pause.type = 'button';
-          const run = async () => {
-            try {
-              const audio = await context.audio?.(); if (!audio || signal.aborted || lifetime.signal.aborted) return;
-              activeAudio = audio;
-              playerEvents(); playerEvents = audio.subscribe(() => { if (!signal.aborted) setBilingual(status, audio.snapshot().issue ? listeningAudioFailure(audio.snapshot().issue) : listeningAudioStates[audio.snapshot().status]); });
-              const outcome = await audio.play(homework30Audio(question), { signal });
-              if (!outcome.ok && outcome.code !== 'cancelled' && !signal.aborted) setBilingual(status, outcome.issue ? listeningAudioFailure(outcome.issue) : copy.audioFailed);
-            } catch { if (!signal.aborted) setBilingual(status, copy.audioFailed); }
+          const pause = element('button', copy.pause); pause.type = 'button'; pause.disabled = true;
+          let previous: string | undefined;
+          const paint = (state: import('../../services/audio/index.ts').AudioStatus, issue?: string | null) => {
+            pause.disabled = state !== 'playing' && state !== 'loading';
+            const key = state + ':' + (issue ?? '');
+            if (key !== previous) {
+              setBilingual(status, issue ? listeningAudioFailure(issue) : listeningAudioStates[state]);
+              previous = key;
+            }
           };
-          play.addEventListener('click', () => { void run(); }, { signal });
-          pause.addEventListener('click', async () => { const audio = await context.audio?.(); if (!signal.aborted) audio?.pause(); }, { signal });
-          signal.addEventListener('abort', () => playerEvents(), { once: true });
+          play.addEventListener('click', () => { void cards.play(question.id, homework30Audio(question), paint); }, { signal });
+          pause.addEventListener('click', () => cards.pause(question.id), { signal });
           player.append(play, pause, status); card.append(player);
           if (submitted) { const transcript = element('details'); transcript.append(element('summary', copy.transcript), element('p', question.transcript)); card.append(transcript); }
         }

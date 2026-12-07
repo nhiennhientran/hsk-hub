@@ -177,12 +177,16 @@ test('aborted loads and in-flight hashes cannot deliver content to a departed vi
   await assert.rejects(pending, { name: 'AbortError' });
 });
 
-test('current textbook examples preserve exact Chinese, pinyin, Vietnamese and lesson sources without copying audio', async () => {
+test('current textbook examples match classroom pinyin and preserve exact frozen Chinese, Vietnamese, and source IDs without copying audio', async () => {
   const loaded = await createVocabularyContent(catalog, media, audioURL, undefined, textbook);
   const source = new Map(textbook.lessons.flatMap(lesson => [
     ...lesson.scenes.flatMap(scene => scene.lines.map(line => [line.id, { lesson: lesson.id, section: 'text', sourceId: scene.id, line }])),
     ...lesson.grammar.flatMap(grammar => grammar.examples.map((line, index) => [`${grammar.id}:example:${index + 1}`, { lesson: lesson.id, section: 'grammar', sourceId: grammar.id, line }])),
   ]));
+  const displayed = createTextbookContent(textbook, media, catalog, audioURL);
+  const displayedPinyin = new Map(displayed.lessons.flatMap(lesson =>
+    lesson.scenes.flatMap(scene => scene.lines.map(line => [line.id, line.py]))));
+  const correctedExampleIds = new Set();
   let covered = 0;
   for (const item of loaded.items) {
     const examples = loaded.examplesForSense(item.senseId); assert.ok(examples.length <= 3);
@@ -190,13 +194,20 @@ test('current textbook examples preserve exact Chinese, pinyin, Vietnamese and l
     assert.equal(new Set(examples.map(example => JSON.stringify([example.zh, example.py, example.vi]))).size, examples.length);
     for (const example of examples) {
       const exact = source.get(example.id); assert.ok(exact, example.id);
+      const pinyin = displayedPinyin.get(example.id) ?? exact.line.py;
+      if (pinyin !== exact.line.py) correctedExampleIds.add(example.id);
       assert.deepEqual(example, { id: example.id, lesson: item.lesson, section: exact.section, sourceId: exact.sourceId,
-        zh: exact.line.zh, py: exact.line.py, vi: exact.line.vn });
+        zh: exact.line.zh, py: pinyin, vi: exact.line.vn });
       assert.ok(example.zh.includes(item.zh)); assert.equal(example.lesson, exact.lesson);
       assert.equal('audio' in example, false); assert.ok(Object.isFrozen(example));
     }
     assert.ok(Object.isFrozen(examples));
   }
+  // The reviewed sense-anchor index exposes five of the seven textbook corrections as examples.
+  assert.deepEqual([...correctedExampleIds].sort(), [
+    'textbook-l10-text-3-line-05', 'textbook-l12-text-3-line-04', 'textbook-l13-text-3-line-02',
+    'textbook-l15-text-1-line-04', 'textbook-l15-text-2-line-03',
+  ]);
   assert.ok(covered > 250, `Expected broad source-backed coverage, got ${covered}`);
   assert.deepEqual(loaded.examplesForSense('unknown'), []);
   assert.deepEqual(loaded.examplesForSense('__proto__'), []);

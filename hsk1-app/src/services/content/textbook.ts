@@ -1,3 +1,4 @@
+import { projectClassroomPinyin } from './pinyin-errata.ts';
 import { defaultOfficialViRegistry, loadOfficialViRegistry, type OfficialViRegistry } from './official-vi-revisions.ts';
 import {courseAssetBase} from './asset-base.ts';
 import type { AudioRequest } from '../audio/index.ts';
@@ -348,10 +349,10 @@ export async function loadTextbook(signal: AbortSignal): Promise<TextbookContent
 
 /** Display-only clone after existing source/Chinese revision validation. */
 export function projectOfficialBookLesson(raw: BookLesson, registry: OfficialViRegistry = defaultOfficialViRegistry()): BookLesson {
-  if (registry.revisionId === null) return raw;
+  if (registry.revisionId === null) return projectClassroomPinyin(raw);
   const lesson = registry.project(raw, `textbook-l${String(raw.id).padStart(2, '0')}-title`, 'textbook');
   const language = (item: LanguageItem): LanguageItem => { const shown = registry.project(item, item.id, 'textbook'); return { ...shown, examples: shown.examples.map((example, i) => registry.project(example, `${item.id}:example:${i + 1}`, 'textbook')) }; };
-  return { ...lesson, vocab: lesson.vocab.map(w => registry.project(w, w.id, 'textbook')),
+  return projectClassroomPinyin({ ...lesson, vocab: lesson.vocab.map(w => registry.project(w, w.id, 'textbook')),
     scenes: lesson.scenes.map(scene => { const shown = registry.project(scene, scene.id, 'textbook'); return { ...shown, lines: shown.lines.map(line => registry.project(line, line.id, 'textbook')) }; }),
-    grammar: lesson.grammar.map(language), phonetics: lesson.phonetics.map(language), xiaoyuTips: lesson.xiaoyuTips.map(t => registry.project(t, t.id, 'textbook')) };
+    grammar: lesson.grammar.map(language), phonetics: lesson.phonetics.map(language), xiaoyuTips: lesson.xiaoyuTips.map(t => registry.project(t, t.id, 'textbook')) });
 }

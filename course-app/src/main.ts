@@ -1,9 +1,9 @@
-import { orderingStudentPrompt } from "./ordering-student-prompt.ts";
-import vocabStudentPromptData from "./vocab-student-prompts.json";
+import { studentHomeworkPrompt } from "./assessment-editorial.ts";
 import {commitCourseActivity} from './activity-commit.ts';
 import {commitCourseAttempt} from './attempt-commit.ts';
 import {sharedLessonAccessible,sharedLessonComplete,hsk1LessonAccessible} from './access-policy.ts';
-import {loadSegments} from "./segments.ts";
+import {createCourseLinks,routeTitle,needsReviewedAudio} from "./course-links.ts";
+import {mountCourseImport} from "./course-import-view.ts";
 import type {BackupProvider} from "./backup-view.ts";
 import { mountListening } from "./listening-view.ts";
 import { mountLesson } from "./lesson-view.ts";
@@ -59,6 +59,7 @@ setRouteLevel(level);
 const assetBase =
   document.querySelector<HTMLMetaElement>("meta[name=asset-base]")?.content ??
   "./";
+const courseLinks = createCourseLinks(location.href, document.querySelector<HTMLMetaElement>("meta[name=asset-base]")?.content ?? null);
 let config = configs[level === 3 ? 3 : 2];
 const root = document.querySelector<HTMLElement>("#app")!;
 let local: Storage, session: Storage;
@@ -154,10 +155,11 @@ const main = el("main");
 main.id = "content";
 main.tabIndex = -1;
 const footer = el("footer");
+const legacyFooterLink=link(copy("旧版课程与旧记录", "Khóa học & dữ liệu bản cũ"), courseLinks.legacy(level));
 footer.append(
   el("span", copy("中越双语 · 原版音频", "Song ngữ Trung–Việt · Âm thanh gốc")),
-  link(copy("返回课程中心", "Về trung tâm khóa học"), "../../index.html"),
-  link(copy("旧版课程与旧记录", "Khóa học & dữ liệu bản cũ"), config.legacyURL),
+  link(copy("返回课程中心", "Về trung tâm khóa học"), courseLinks.home),
+  legacyFooterLink,
 );
 root.append(
   link(copy("跳至内容", "Chuyển đến nội dung"), "#content", "skip-link"),
@@ -476,6 +478,7 @@ async function render() {
     updateShell();
     if (route.view === "portal") {
       await disposeHSK1();
+      if(token!==generation)return;
       renderPortal();
       return;
     }
@@ -484,7 +487,12 @@ async function render() {
       return;
     }
     const requestedConfig=config,requestedRoute=route;
-    await prepareViCourse(requestedConfig);
+    if(requestedRoute.view==="archive"){
+      heading(copy("旧版课程与旧记录","Khóa học & dữ liệu bản cũ"));
+      main.append(link(copy("打开本级旧版课程","Mở khóa học bản cũ của cấp này"),courseLinks.legacy(level)));
+      return;
+    }
+    if(requestedRoute.view==="courses"||requestedRoute.view==="progress")await prepareViCourse(requestedConfig);
     if(token!==generation||config!==requestedConfig)return;
     const accessible=(n:number)=>sharedLessonAccessible(store.snapshot().data,n,config.count);
     if(['lesson','homework','archive','listening'].includes(route.view)&&!accessible(route.lesson)){renderUnavailableLesson();return;}
@@ -500,7 +508,7 @@ async function render() {
         .map((n) => loadLesson(config, n)),
     );
     if(token!==generation||config!==requestedConfig)return;
-    await loadSegments();
+    if(needsReviewedAudio(requestedRoute,level))await (await import("./segments.ts")).loadSegments();
     if(token!==generation||config!==requestedConfig)return;
     loaded.push(...lessons.filter(l=>l.courseId===requestedConfig.id&&!loaded.some(old=>old.id===l.id)));
     if (requestedRoute.view === "practice") await loadLexicon(requestedConfig);
@@ -731,10 +739,12 @@ function renderHomework(l: Lesson, independent = false) {
     );
     main.append(note);
   } else if (draftView.status === "incompatible") {
-    main.append(el("p", copy(
-      "草稿保存的题目已与本版不同，保留原题和答案供查看，不重新评分。请先下载备份，再用“重新作答（保留记录）”开始本版作业。",
-      "Câu hỏi đã lưu trong bản nháp khác với bản hiện tại. Câu hỏi và câu trả lời cũ được giữ để xem, không chấm lại. Hãy tải bản sao lưu, rồi chọn “Làm lại (giữ lịch sử)” để bắt đầu bài tập hiện tại.",
-    )));
+    const warning = el("section", undefined, "data-panel");
+    warning.append(el("p", copy(
+      "本版的题面或判分规则已更新。旧草稿答案可在下方查看，不按新规则重新评分。请先备份旧草稿，再用“重新作答（保留记录）”开始本版作业。",
+      "Đề hoặc quy tắc chấm đã cập nhật. Có thể xem câu trả lời trong bản nháp cũ bên dưới; không chấm lại theo quy tắc mới. Hãy sao lưu rồi chọn “Làm lại (giữ lịch sử)” để bắt đầu bài tập hiện tại.",
+    )), button(copy("备份旧草稿与记录", "Sao lưu bản nháp và dữ liệu cũ"), exportFullBackup));
+    main.append(warning);
   }
   const form = el("form");
   form.addEventListener('compositionstart', () => pendingSubmission?.abort());
@@ -756,13 +766,17 @@ function renderHomework(l: Lesson, independent = false) {
     const field = el("fieldset", undefined, "question");
     field.dataset.questionId = q.id;
     field.disabled = draftBlocked;
-    const prompt = q.part === "ordering" ? orderingStudentPrompt(q) : q.prompt;
-    const vocabStudentPrompts: Partial<Record<string, string>> = vocabStudentPromptData;
-    const vi = q.part === "vocabGrammar" ? vocabStudentPrompts[q.id] ?? prompt.vi : prompt.vi;
+    const prompt = draftBlocked ? studentHomeworkPrompt(q) : q.prompt;
+    const vi = prompt.vi;
     const zh = `${index + 1}. ${prompt.zh}`;
     const legend = el("legend", vi ? copy(zh, `${index + 1}. ${vi}`) : zh);
+    if (!vi) legend.lang = "zh-Hans";
     field.append(legend);
-    if (q.stem) field.append(el("p", q.stem, "question-stem"));
+    if (q.stem) {
+      const stem = el("p", q.stem, "question-stem");
+      if (/\p{Script=Han}/u.test(q.stem) && !/\p{Script=Latin}/u.test(q.stem)) stem.lang = "zh-Hans";
+      field.append(stem);
+    }
     if (q.audioTrack) field.append(audioControl(q.audioTrack));
     if (q.part === "writing") {
       const input = el("textarea");
@@ -792,21 +806,27 @@ function renderHomework(l: Lesson, independent = false) {
       const draw = () => {
         result.replaceChildren();
         tokens.replaceChildren();
-        order.forEach((n, i) =>
-          result.append(
-            button(q.tokens![n]!, () => {
-              order.splice(i, 1);
-              saveAnswer(q.id, order);
-              draw();
-            }),
-          ),
-        );
+        order.forEach((n, i) => {
+          const chosen = button(q.tokens![n]!, () => {
+            order.splice(i, 1);
+            saveAnswer(q.id, order);
+            draw();
+            tokens.querySelector<HTMLButtonElement>(`[data-token-index="${n}"]`)?.focus();
+          });
+          chosen.lang = "zh-Hans";
+          result.append(chosen);
+        });
         q.tokens!.forEach((token, n) => {
           const b = button(token, () => {
             order.push(n);
             saveAnswer(q.id, order);
             draw();
+            const next = tokens.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+              result.querySelector<HTMLButtonElement>("button:last-child");
+            next?.focus();
           });
+          b.lang = "zh-Hans";
+          b.dataset.tokenIndex = String(n);
           b.disabled = order.includes(n);
           tokens.append(b);
         });
@@ -829,7 +849,9 @@ function renderHomework(l: Lesson, independent = false) {
       );
       draw();
     } else {
-      for (const [n, opt] of q.options!.entries()) {
+      const optionOrder = q.choiceOrder ?? q.options!.map((_, index) => index);
+      for (const [position, n] of optionOrder.entries()) {
+        const opt = q.options![n]!;
         const label = el("label", undefined, "choice-option"),
           input = el("input");
         input.type = "radio";
@@ -837,7 +859,10 @@ function renderHomework(l: Lesson, independent = false) {
         input.value = String(n);
         input.checked = answers[q.id] === n;
         input.onchange = () => saveAnswer(q.id, n);
-        label.append(input, el("span",q.part==='translationChoice'?`${String.fromCharCode(65+n)}. ${opt}`:opt));
+        const option = el("span", q.part === "translationChoice" ? `${String.fromCharCode(65 + position)}. ${opt}` : opt);
+        if (q.part === "translationChoice" ||
+          (/\p{Script=Han}/u.test(opt) && !/\p{Script=Latin}/u.test(opt))) option.lang = "zh-Hans";
+        label.append(input, option);
         field.append(label);
       }
     }
@@ -900,18 +925,19 @@ function renderHomework(l: Lesson, independent = false) {
           copy("已保存", "Đã lưu"),
         ),
       );
-      renderReceipt(l, questions, assignmentStore.snapshot().data[kind][key]!);
+      renderReceipt(l, questions, assignmentStore.snapshot().data[kind][key]!, true);
       if (part !== "writing")
         for (const field of form.querySelectorAll("fieldset")) {
           const q = questions.find(
             (x) => x.id === (field as HTMLElement).dataset.questionId,
           )!;
+          const alternate = q.part === "ordering" && Boolean(q.acceptedOrders?.length);
           field.append(
             el(
               "p",
               copy(
-                `答案：${answerText(q, q.answer)}`,
-                `Đáp án: ${answerText(q, q.answer)}`,
+                `${alternate ? "参考答案" : "答案"}：${answerText(q, q.answer)}`,
+                `${alternate ? "Đáp án tham khảo" : "Đáp án"}: ${answerText(q, q.answer)}`,
               ),
               "answer-feedback",
             ),
@@ -971,10 +997,13 @@ function renderHomework(l: Lesson, independent = false) {
 function renderReceipt(
   l: Lesson,
   _questions: Question[],
-  record: { first: Attempt | null; latest: Attempt | null },
+  record: { first: Attempt | null; latest: Attempt | null; submissions: number },
+  justSubmitted = false,
 ) {
   main.querySelector("#receipt")?.remove();
-  const root = el("section", undefined, "receipt");
+  const root = el("details", undefined, "receipt");
+  root.open = justSubmitted;
+  root.append(el("summary", copy("查看已提交的答卷（含答案）", "Xem bài đã nộp (có đáp án)")));
   root.id = "receipt";
   root.dataset.latestId = record.latest?.id ?? "";
   root.dataset.firstId = record.first?.id ?? "";
@@ -989,10 +1018,11 @@ function renderReceipt(
     o.disabled = !record[value];
     select.append(o);
   }
-  select.value = "latest";
+  select.value = record.latest ? "latest" : "first";
   const content = el("div");
   root.append(
     el("h2", copy("提交记录", "Bản ghi bài nộp")),
+    el("p",copy(`累计提交 ${record.submissions} 次。只保留首次和最近一次完整答卷，中间提交只计次数。`,`Tổng số lần nộp: ${record.submissions}. Chỉ lưu chi tiết lần đầu và lần gần nhất; các lần ở giữa chỉ được tính vào tổng số.`)),
     select,
     button(copy("打印本次记录", "In bản ghi này"), () => window.print()),
     content,
@@ -1028,7 +1058,11 @@ function renderReceipt(
           el("p", q.prompt),
           el("p", answerText(q, a.answers[q.id]), "submitted-answer"),
         );
-        if(a.assessment==='automatic'){item.append(el('p',copy(`正确答案：${answerText(q,q.answer)}`,`Đáp án: ${answerText(q,q.answer)}`)));if(q.explanation)item.append(el('p',q.explanation))}
+        if(a.assessment==='automatic'){
+          const multiple=q.part==='ordering' && Array.isArray(q.acceptedOrders) && q.acceptedOrders.some(order=>order.join(',')!==(q.answer as number[]).join(','));
+          item.append(el('p',copy(`${multiple?'参考答案':'正确答案'}：${answerText(q,q.answer)}`,`${multiple?'Đáp án tham khảo':'Đáp án'}: ${answerText(q,q.answer)}`)));
+          if(q.explanation)item.append(el('p',q.explanation));
+        }
         ol.append(item);
       } else {
         const item = el("li");
@@ -1349,8 +1383,8 @@ function renderProgress() {
     el(
       "p",
       copy(
-        "记录保存在当前浏览器。先下载备份，再换设备或清理浏览器。",
-        "Dữ liệu được lưu trong trình duyệt hiện tại. Hãy tải bản sao lưu trước khi đổi thiết bị hoặc dọn trình duyệt.",
+        "记录保存在当前浏览器。换设备前请先下载备份。本课程导入只恢复新版数据；附带的旧二、三级原始记录仅供留存，不会导入新设备。",
+        "Dữ liệu được lưu trong trình duyệt này. Hãy tải bản sao lưu trước khi đổi thiết bị. Chức năng nhập chỉ khôi phục bản hiện tại; dữ liệu HSK 2, 3 bản cũ đính kèm chỉ để lưu giữ, không được nhập sang thiết bị mới.",
       ),
     ),
   );
@@ -1374,56 +1408,8 @@ function renderProgress() {
   importLabel.htmlFor = input.id;
   const preview = el("section", undefined, "backup-preview");
   preview.hidden = true;
-  input.onchange = async () => {
-    const file = input.files?.[0];
-    if (!file) return;
-    if (!(await flush())) return;
-    try {
-      if (file.size > 8 * 1024 * 1024)
-        throw Error("备份文件过大 · Tệp sao lưu quá lớn");
-      const raw = JSON.parse(await file.text());
-      const content =
-        raw.app === config.id + "-full-backup" ? raw.current : raw;
-      const pending = store.previewBackup(JSON.stringify(content));
-      preview.replaceChildren(
-        el("h3", copy("备份预览", "Xem trước bản sao lưu")),
-        el(
-          "p",
-          copy(
-            `本版 ${pending.data.completed.length}课已学，${Object.keys(pending.data.homework).length}项作业记录；仅替换本课程新版数据。旧版原始记录不变。`,
-            `Bản này có ${pending.data.completed.length} bài đã học, ${Object.keys(pending.data.homework).length} mục bài tập; chỉ thay dữ liệu bản mới của khóa học này. Dữ liệu gốc bản cũ giữ nguyên.`,
-          ),
-        ),
-        button(copy("确认导入", "Xác nhận nhập"), async () => {
-          const result = await store.confirm(pending);
-          if (result.ok) {
-            await render();
-            message(
-              copy(
-                "已导入；上一份本版数据可恢复",
-                "Đã nhập; có thể khôi phục dữ liệu bản này trước khi nhập",
-              ),
-            );
-          } else
-            message(
-              copy(
-                "导入未完成，请重新预览",
-                "Nhập chưa hoàn tất, hãy xem trước lại",
-              ),
-            );
-        }),
-        button(copy("取消", "Hủy"), () => {
-          preview.hidden = true;
-          preview.replaceChildren();
-          input.value = "";
-        }),
-      );
-      preview.hidden = false;
-    } catch (error) {
-      message(error instanceof Error ? error.message : String(error));
-      input.value = "";
-    }
-  };
+  const transfer = mountCourseImport(input, preview, store, config.id, flush, render, message);
+  cleanup = transfer.dispose;
   panel.append(importLabel, input, preview);
   if (s.hasRecovery)
     panel.append(
@@ -1439,7 +1425,9 @@ function renderProgress() {
             )
           )
             return;
-          const result = await store.restore();
+          const ticket = transfer.beginReplacement();
+          const result = await store.restore(ticket);
+          if (ticket.aborted) return;
           if (result.ok) await render();
           else
             message(
@@ -1460,6 +1448,7 @@ function renderProgress() {
         )
       )
         return;
+      transfer.clear();
       store.reloadDiscardingDraft();
       await render();
     }),
@@ -1478,7 +1467,8 @@ function renderProgress() {
     button(
       copy("仅重置本版学习记录", "Chỉ đặt lại dữ liệu bản này"),
       async () => {
-        if (!(await flush())) return;
+        const ticket = transfer.beginReplacement();
+        if (!(await flush()) || ticket.aborted) return;
         const candidate = store.snapshot().data;
         candidate.completed = [];
         candidate.drafts = {};
@@ -1502,13 +1492,15 @@ function renderProgress() {
             button(
               copy("确认重置本版", "Xác nhận đặt lại bản này"),
               async () => {
-                const result = await store.confirm(pending);
+                if(ticket.aborted) return;
+                const result = await store.confirm(pending, ticket);
+                if (ticket.aborted) return;
                 if (result.ok) await render();
                 else message(copy("重置未完成", "Đặt lại chưa hoàn tất"));
               },
             ),
             button(copy("取消", "Hủy"), () => {
-              preview.hidden = true;
+              if(!ticket.aborted) transfer.clear();
             }),
           );
           preview.hidden = false;
@@ -1533,7 +1525,7 @@ function renderProgress() {
           : "Dữ liệu cũ và bản 2026 lưu riêng; điểm cũ không được tính thành điểm mới.",
       ),
     ),
-    link(copy("打开旧版课程", "Mở khóa học bản cũ"), config.legacyURL),
+    link(copy("打开旧版课程", "Mở khóa học bản cũ"), courseLinks.legacy(level)),
   );
   for (const [key, raw] of Object.entries(legacySnapshot())) {
     const details = el("details");
@@ -1584,7 +1576,7 @@ async function renderHSK1(token:number) {
     lessonNav(accessible);
     available = prior;
   }
-  await loadSegments();
+  if(needsReviewedAudio(requestedRoute,level))await (await import("./segments.ts")).loadSegments();
   if(token!==generation||hsk1!==bridge||level!==1)return;
   await bridge.render(main, requestedRoute);
   if(token!==generation||hsk1!==bridge||level!==1)return;
@@ -1647,6 +1639,8 @@ function recentRoutes(): Partial<Record<Level, Route>> {
   }
 }
 function updateShell() {
+  document.title=routeTitle(route,level);
+  legacyFooterLink.href=courseLinks.legacy(level);
   root.dataset.level = String(level);
   root.dataset.view = route.view;
   header
@@ -1688,7 +1682,7 @@ function updateShell() {
   syncStatus();
 }
 function renderPortal() {
-  heading(copy("今天，从哪一级开始？", "Hôm nay, bạn muốn học cấp nào?"));
+  main.append(el("h1",copy("今天，从哪一级开始？", "Hôm nay, bạn muốn học cấp nào?")));
   const intro = el(
     "p",
     copy("一个课堂，按自己的节奏学习。", "Một lớp học, học theo nhịp của bạn."),
@@ -1740,10 +1734,7 @@ function renderPortal() {
     extra.append(
       link(
         label!,
-        new URL(
-          "../../" + path,
-          new URL("course-engine/", new URL(assetBase, location.href)),
-        ).href,
+        courseLinks.site(path!),
       ),
     );
   extra.append(

@@ -146,6 +146,9 @@ export function validateState(value: unknown, config: CourseConfig): State {
     if(q.prompt!==undefined&&(!object(q.prompt)||!str(q.prompt.zh)||!str(q.prompt.vi)))return false;
     if(q.options!==undefined&&(!array(q.options)||!q.options.every(str)))return false;
     if(q.tokens!==undefined&&(!array(q.tokens)||!q.tokens.every(str)))return false;
+    if(q.choiceOrder!==undefined&&(!array(q.options)||!permutation(q.choiceOrder,q.options.length)))return false;
+    if(q.acceptedOrders!==undefined&&(q.part!=='ordering'||!array(q.tokens)||!array(q.acceptedOrders)||
+      !q.acceptedOrders.length||!q.acceptedOrders.every(a=>permutation(a,(q.tokens as unknown[]).length))))return false;
     if(q.explanation!==undefined&&(!object(q.explanation)||!str(q.explanation.zh)||!str(q.explanation.vi)))return false;
     return q.part==='writing'||isAnswered(q as unknown as Question,q.answer as Answer);
   }
@@ -157,7 +160,7 @@ export function validateState(value: unknown, config: CourseConfig): State {
     const questions=a.questions as unknown as Question[],responses=a.answers as Record<string,Answer>;
     if(questions.some(q=>!isAnswered(q,responses[q.id])))return false;
     if(a.assessment==='manual')return questions.every(q=>q.part==='writing');
-    return questions.every(q=>q.part!=='writing')&&a.correct===questions.filter(q=>JSON.stringify(q.answer)===JSON.stringify(responses[q.id])).length;
+    return questions.every(q=>q.part!=='writing')&&a.correct===questions.filter(q=>questionAnswerCorrect(q,responses[q.id])).length;
   }
   for (const [key, draft] of Object.entries(value.drafts))
     if (
@@ -323,6 +326,17 @@ export function isAnswered(q: Question, a: Answer | undefined): boolean {
     a < (q.options?.length ?? 0)
   );
 }
+function permutation(value:unknown,size:number):boolean{
+  return Array.isArray(value)&&value.length===size&&new Set(value).size===size&&value.every(n=>Number.isInteger(n)&&n>=0&&n<size);
+}
+/** Historical snapshots without explicitly reviewed alternatives keep their original score. */
+export function questionAnswerCorrect(q:Question,a:Answer|undefined):boolean{
+  if(a===undefined||q.answer===undefined)return false;
+  if(!Array.isArray(q.answer))return a===q.answer;
+  if(!Array.isArray(a))return false;
+  const same=(model:readonly number[])=>a.length===model.length&&a.every((n,i)=>n===model[i]);
+  return same(q.answer)||(q.acceptedOrders?.some(same)??false);
+}
 export function grade(
   questions: readonly Question[],
   answers: Record<string, Answer>,
@@ -344,7 +358,7 @@ export function grade(
     correct: manual
       ? null
       : questions.filter(
-          (q) => JSON.stringify(answers[q.id]) === JSON.stringify(q.answer),
+          (q) => questionAnswerCorrect(q,answers[q.id]),
         ).length,
     total: questions.length,
     assessment: manual ? "manual" : "automatic",
@@ -384,6 +398,7 @@ export type DraftQuestionStatus = 'current' | 'saved' | 'missing' | 'incompatibl
 function questionAuthority(question: Question): string {
   const copy = structuredClone(question);
   delete (copy.prompt as Partial<Question['prompt']>).vi;
+  delete copy.choiceOrder;
   if (copy.explanation) delete (copy.explanation as Partial<Question['prompt']>).vi;
   const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted) :
     object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value;
@@ -401,7 +416,11 @@ function isDraftAnswer(question: Question, answer: Answer): boolean {
 export function resolveDraftQuestions(current: readonly Question[], draft?: Draft, requireLegacyReview = false): {questions: Question[]; status: DraftQuestionStatus} {
   if (draft?.questions) {
     const compatible = draft.questions.length === current.length && draft.questions.every((saved, index) =>
-      saved.id === current[index]?.id && questionAuthority(saved) === questionAuthority(current[index]!));
+      saved.id === current[index]?.id && questionAuthority(saved) === questionAuthority(current[index]!) &&
+      // Pre-editorial vocab snapshots may contain the whole former Vietnamese
+      // answer cue. They remain available as history, not as an active exam.
+      !(saved.part==='vocabGrammar'&&!saved.choiceOrder&&current[index]!.choiceOrder&&
+        saved.prompt.vi!==current[index]!.prompt.vi));
     return {questions: structuredClone(draft.questions), status: compatible ? 'saved' : 'incompatible'};
   }
   return {questions: structuredClone([...current]), status: requireLegacyReview && draft && Object.keys(draft.answers).length ? 'missing' : 'current'};

@@ -180,3 +180,35 @@ test('new and legacy route identity and totals remain separate; original audio i
   const audio = homework30Audio(bank[0].listening[0], 'https://example.org/course/'); assert.equal(audio.sourceKind, 'segment'); assert.equal(audio.start, bank[0].listening[0].audio.start); assert.match(audio.url, /course-assets\/audio\/1-1.mp3$/);
   const bad = json('../content/homework30-bank.json'); bad.lessons[0].choice.pop(); assert.throws(() => validateHomework30Bank(bad));
 });
+
+test('L13 sort Q5 accepts both coordinate objects, rejects broken syntax and preserves old scored backups', () => {
+  const now = bank[12], q = now.sort[4], alt = [0,1,4,3,2], oldFp='c290cfd98ac4805c606cf90ddaf6aa5982e7c0d6c2dd9d79863c84b482abebb8';
+  assert.equal(homework30Check(q,[0,1,2,3,4]),true);
+  assert.equal(homework30Check(q,alt),true);
+  assert.equal(homework30Check(q,[0,3,4,1,2]),false);
+  const previous={...now,sort:now.sort.map(row=>row===q?{...q,fingerprint:oldFp,answers:[q.answers[0]]}:row)};
+  const state=blankHomework30();
+  const submit = (l,t) => {
+    homework30Group(state,13,'sort').draft=Object.fromEntries(l.sort.map(s=>[s.id,s.id===q.id?alt:answer(s)]));
+    return submitHomework30(state,l,'sort',t).correct;
+  };
+  assert.equal(submit(previous,at),4);
+  assert.deepEqual(validateHomework30(state,bank),state);
+  const invalid=structuredClone(state);
+  invalid.lessons[13].sort.attempt.results[q.id]=true;
+  assert.throws(()=>validateHomework30(invalid,bank));
+  restartHomework30(state,13,'sort',at+1);
+  assert.equal(submit(now,at+2),5);
+  assert.deepEqual(validateHomework30(state,bank),state);
+  assert.equal(state.lessons[13].sort.first.correct,4);
+  assert.equal(state.lessons[13].sort.latest.correct,5);
+});
+
+test('L13 amendment has an actual SHA-256 for the new complete question, without changing signed question sources', async () => {
+  const {fingerprint}=await import('../tools/homework30-content.mjs');
+  const {homework30AtFingerprint}=await import('../src/services/content/sorting-errata.ts');
+  const q=bank[12].sort[4], frozen=json('../content/homework30-bank.json').lessons[12].sort[4];
+  const {fingerprint:checksum,...fields}=q;
+  assert.equal(fingerprint(fields),checksum);
+  assert.deepEqual(homework30AtFingerprint(q,frozen.fingerprint),frozen);
+});

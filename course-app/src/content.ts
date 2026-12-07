@@ -1,8 +1,9 @@
+import {applyAssessmentEditorial} from './assessment-editorial.ts';
 import type {Lexicon} from './lexicon.ts';
 import type {CourseConfig,Lesson,Track} from './types.ts';
 import {appendReviewedTranslationChoices,validateTranslationChoiceOverlay,type ReviewedDistractors} from './translation-choice-overlay.ts';
 import {applyTeachingClarifications,validateTeachingClarifications,type ReviewedTeachingClarifications} from './teaching-clarifications.ts';
-import {baselineViDisplayRevision,projectCourseIndex,projectLesson,projectLexicon,validateTrustedViRegistry,viSHA256,
+import {baselineViDisplayRevision,projectLesson,projectLexicon,validateTrustedViRegistry,viSHA256,
  type CourseSummary,type ValidatedViRevisionRegistry} from './official-vi-revisions.ts';
 
 const modules=import.meta.glob('../content/hsk*/lesson-*.json',{query:'?raw',import:'default'});
@@ -85,7 +86,7 @@ export async function loadLesson(config:CourseConfig,number:number):Promise<Less
  const [raw,registry,overlay,clarifications]=await Promise.all([rawDocument(file),loadViRevisions(config),loadReviewedDistractors(),loadReviewedClarifications()]),l=raw.value as Lesson;
  if(l.courseId!==config.id||l.version!==config.version||l.number!==number)throw Error('课程来源不匹配 · Nguồn bài học không khớp');
  const key=config.id+'|'+raw.sourceSHA256+'|'+(registry?registry.revisionId+'|'+registry.manifestSHA256:'baseline');
- let value=projectedLessons.get(key);if(!value){value=applyTeachingClarifications(appendReviewedTranslationChoices(projectLesson(l,{baselineFile:file,sourceSHA256:raw.sourceSHA256},registry),overlay),file,raw.sourceSHA256,clarifications);projectedLessons.set(key,value)}
+ let value=projectedLessons.get(key);if(!value){value=applyAssessmentEditorial(applyTeachingClarifications(appendReviewedTranslationChoices(projectLesson(l,{baselineFile:file,sourceSHA256:raw.sourceSHA256},registry),overlay),file,raw.sourceSHA256,clarifications));projectedLessons.set(key,value)}
  return structuredClone(value);
 }
 export function trackFor(config:CourseConfig,id:string):Track{const result=tracks.find(t=>t.level===config.level&&`${t.lesson}-${t.track}`===id);if(!result)throw Error('原音未找到 · Không tìm thấy âm thanh gốc');return result}
@@ -97,10 +98,12 @@ export async function loadLexicon(config:CourseConfig):Promise<Lexicon>{
  loadedLexicons.set(config.id,value);return structuredClone(value);
 }
 export function lexiconFor(config:CourseConfig):Lexicon{const value=loadedLexicons.get(config.id);if(!value)throw Error('Canonical lexicon not loaded');return structuredClone(value)}
-/** Course/progress summaries are an independent actual title consumer. */
+/** Fully verified at build time; reading the course menu need not download every lesson.
+ * Recheck identity against the current registration before consuming the derived index. */
 export async function prepareViCourse(config:CourseConfig):Promise<void>{
- const file='course-app/content/course-index.json',[raw,registry]=await Promise.all([rawDocument(file),loadViRevisions(config)]);
- const value=projectCourseIndex(raw.value as CourseSummary[],{baselineFile:file,sourceSHA256:raw.sourceSHA256},registry);
- readySummaries.set(config.id,value);
+ if(readySummaries.has(config.id))return;
+ const lookup=(await import('virtual:reviewed-course-summaries')).default[config.id],active=registryEntry(config);
+ if(!lookup||lookup.manifest!==(active?.manifestSHA256??null)||lookup.review!==(active?.reviewSHA256??null))throw Error('Reviewed course summaries do not match active registry');
+ readySummaries.set(config.id,lookup.summaries);
 }
 export function lessonSummaries(config:CourseConfig):CourseSummary[]{const value=readySummaries.get(config.id);if(!value)throw Error('Current course summaries not prepared');return structuredClone(value.filter(l=>l.level===config.level))}

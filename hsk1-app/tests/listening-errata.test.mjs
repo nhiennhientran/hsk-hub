@@ -14,7 +14,13 @@ const ids = ['l03-listening-03','l10-listening-01','l13-listening-05','l14-liste
 test('only the five recording errata change, in both entry points, without changing grading/history identities', () => {
   for (const [i, lesson] of live.entries()) {
     const raw = original.lessons[i];
-    for (const k of Object.keys(raw).filter(k=>k !== 'listening')) assert.deepEqual(lesson[k], raw[k]);
+    for (const k of Object.keys(raw).filter(k=>k !== 'listening')) {
+      if(k==='sort' && raw.lesson===13) {
+        // One separately versioned grading erratum, not an audio mutation.
+        assert.deepEqual(lesson.sort.slice(0,4),raw.sort.slice(0,4));
+        assert.deepEqual(lesson.sort[4].answers,[raw.sort[4].answers[0],'这个小店卖鸡蛋和面包。']);
+      } else assert.deepEqual(lesson[k],raw[k]);
+    }
     for (const [j,q] of lesson.listening.entries()) {
       const id=q.id.slice('hw30-v1-'.length), old=raw.listening[j], other=catalogue.tasks.get('legacy:'+id);
       const oldOther=legacy.tasks.find(t=>t.id===other.id);

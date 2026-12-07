@@ -146,3 +146,32 @@ test('a new-version save failure exposes immediate export without opening second
   expect(backup.data.homework30.lessons['1'].choice.draft[id!]).toBe(value);
   expect(backup.data.homework).toEqual(JSON.parse(before!).data.homework);
 });
+
+// Original MP3s: both controls and visible statuses must follow the requested
+// question. Deliberately also deliver a synthetic click to the disabled old
+// button so a CSS-only / disabled-only fix cannot make this pass.
+for (const [lesson, first, next] of [[13, 0, 2], [14, 1, 2]] as const) {
+  test(`original recording ownership and pause stay on the selected question in lesson ${lesson}`, async ({ page }) => {
+    await page.addInitScript(() => sessionStorage.setItem('hsk_portal_unlocked_v2','1'));
+    await page.goto(`/#/homework?lesson=${lesson}&part=listening&version=30-v1`); await ready(page,'listening');
+    const cards = page.locator('.homework-question');
+    const prior = cards.nth(first), active = cards.nth(next);
+    // Take the measurements in-page so the short end of L14 Q2's real clip is
+    // not consumed by cross-process test round trips.
+    const read = await page.evaluate(async ({ first, next }) => {
+      const cards = [...document.querySelectorAll<HTMLElement>('.homework-question')];
+      const old = cards[first]!, now = cards[next]!;
+      const status = (card:HTMLElement) => card.querySelector<HTMLElement>('[role="status"]')!.textContent!;
+      const pause = (card:HTMLElement)=>card.querySelectorAll<HTMLButtonElement>('.homework-actions button')[1]!;
+      const play = (card:HTMLElement)=>card.querySelector<HTMLButtonElement>('[data-homework-audio]')!.click();
+      const wait = async (fn:()=>boolean)=>{const until=Date.now()+10000;while(!fn()){if(Date.now()>until)throw Error(JSON.stringify([status(old),status(now)]));await new Promise(r=>setTimeout(r,10));}};
+      play(old); await wait(()=>status(old).includes('正在播放')); play(now); await wait(()=>status(now).includes('正在播放'));
+      const wasDisabled=pause(old).disabled; pause(old).dispatchEvent(new Event('click',{bubbles:true}));
+      const stillPlaying=status(now).includes('正在播放'); pause(now).click();await wait(()=>status(now).includes('已暂停'));
+      return {wasDisabled,stillPlaying,oldIdle:status(old).includes('点击播放'),nowPaused:status(now).includes('已暂停')};
+    },{first,next});
+    expect(read).toEqual({wasDisabled:true,stillPlaying:true,oldIdle:true,nowPaused:true});
+    await expect(prior.locator('.homework-actions button').nth(1)).toBeDisabled();
+    await expect(active.locator('.homework-actions button').nth(1)).toBeDisabled();
+  });
+}

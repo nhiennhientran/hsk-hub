@@ -1,4 +1,5 @@
 import {courseAssetBase} from './asset-base.ts';
+import { currentSortingRule } from './sorting-errata.ts';
 import { reviewedListeningPrompt } from './listening-errata.ts';
 import content from '../../../content/homework30-bank.json' with { type: 'json' };
 import type { ChoiceQuestion, SortQuestion, TranslationQuestion, HomeworkLesson, QuestionSource } from './homework.ts';
@@ -48,7 +49,7 @@ export function validateHomework30Bank(value: unknown): readonly Homework30Lesso
 let bank: readonly Homework30Lesson[] | undefined;
 export function getHomework30Bank(): readonly Homework30Lesson[] {
   return bank ??= validateHomework30Bank(content).map(lesson => ({
-    ...lesson, listening: lesson.listening.map(reviewedListeningPrompt)
+    ...lesson, sort: lesson.sort.map(currentSortingRule), listening: lesson.listening.map(reviewedListeningPrompt)
   }));
 }
 export async function loadHomework30Bank(signal: AbortSignal): Promise<readonly Homework30Lesson[]> { signal.throwIfAborted(); return getHomework30Bank(); }

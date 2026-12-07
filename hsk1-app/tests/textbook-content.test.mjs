@@ -9,7 +9,28 @@ const course = createTextbookContent(book, media, catalog, id => `https://course
 const create = (b = book, m = media, c = catalog) => createTextbookContent(b, m, c);
 
 test('frozen textbook keeps 15 lessons, 342 rows, 45 scenes and 40 grammar plus 3 phonetics', () => {
-  assert.deepEqual(course.lessons, book.lessons);
+  const frozen = JSON.stringify(book);
+  assert.deepEqual(validateTextbook(book), book.lessons);
+  const displayed = structuredClone(book.lessons);
+  // Explicit classroom-only differences: raw pinyin, fingerprints and all other fields remain frozen.
+  const expected = new Map([
+    ['textbook-l09-text-2-line-03', ['nǎ ér', 'nǎr']],
+    ['textbook-l10-text-3-line-05', ['nà ér', 'nàr']],
+    ['textbook-l12-text-3-line-04', ['diǎn ér', 'diǎnr']],
+    ['textbook-l15-text-1-line-04', ['diǎn ér', 'diǎnr']],
+    ['textbook-l15-text-2-line-01', ['nǎ ér', 'nǎr']],
+    ['textbook-l15-text-2-line-03', ['wán ér', 'wánr']],
+    ['textbook-l13-text-3-line-02', ['yī jīn jiǎo zi', 'yì jīn jiǎozi']],
+  ]);
+  const corrected = new Set();
+  for (const lesson of displayed) for (const scene of lesson.scenes) for (const line of scene.lines) {
+    const fix = expected.get(line.id); if (!fix) continue;
+    assert.ok(line.py.includes(fix[0]), line.id);
+    line.py = line.py.replace(...fix); corrected.add(line.id);
+  }
+  assert.deepEqual(corrected, new Set(expected.keys()));
+  assert.deepEqual(course.lessons, displayed);
+  assert.equal(JSON.stringify(book), frozen);
   assert.deepEqual(course.lessons.map(lesson => lesson.id), Array.from({ length: 15 }, (_, i) => i + 1));
   const count = field => course.lessons.reduce((sum, lesson) => sum + lesson[field].length, 0);
   assert.equal(count('vocab'), 342); assert.equal(count('scenes'), 45);
