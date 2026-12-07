@@ -1,6 +1,23 @@
 /* HSK4 下 locked textbook text UI — full Chinese + locked pinyin + reviewed Vietnamese. */
 (()=>{
 'use strict';
+// Source data stays locked. Correct only reviewed instances of the erhua suffix for display.
+const erhuaLines={
+  '12/2/2':['点儿','diǎn'],
+  '13/3/4':['玩儿','wán'],
+  '17/1/4':['点儿','diǎn'],
+  '17/2/2':['点儿','diǎn'],
+  '18/4/2':['玩儿','wán'],
+  '19/2/2':['点儿','diǎn'],
+  '19/2/5':['点儿','diǎn'],
+  '20/2/2':['玩儿','wán'],
+  '20/2/3':['玩儿','wán'],
+};
+function shownPinyin(lesson,unit,line,row){
+  const fix=erhuaLines[lesson+'/'+unit+'/'+line];
+  return fix && row.zh.includes(fix[0]) ? row.py.replace(fix[1]+' ér',fix[1]+'r') : row.py;
+}
+
 const q=(s,r=document)=>r.querySelector(s),qa=(s,r=document)=>[...r.querySelectorAll(s)];
 const e=s=>typeof esc==='function'?esc(s):String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const locked=()=>window.HSK4L_LOCKED_TEXTS?.[id]||[];
@@ -26,7 +43,7 @@ window.drawScene=function(){
   const units=locked(),s=units[sceneIndex];
   if(!s)return;
   const whole=s.lines.map(x=>x.zh).join('');
-  q('#scenePane').innerHTML=`<article class="text-card locked-text-card"><div class="text-card-head locked-text-head"><div><span class="text-no">课文 ${e(s.n)} · ${e(s.title)}</span><h3>${e(s.vn_title)}</h3></div><button class="ghost-btn" onclick='speak(${JSON.stringify(whole)})'>🔊 Nghe toàn bài</button></div><div class="locked-transcript">${s.lines.map((x,i)=>`<section class="locked-line"><div class="locked-line-top"><span class="locked-line-no">${i+1}</span>${x.speaker?`<b class="locked-speaker">${e(x.speaker)}</b>`:''}<button class="locked-line-audio" onclick='speak(${JSON.stringify(x.zh)})' aria-label="Nghe câu ${i+1}">🔊</button></div><div class="locked-zh">${e(x.zh)}</div><div class="locked-py">${e(x.py)}</div><div class="locked-vi">${e(x.vi)}</div></section>`).join('')}</div></article>`;
+  q('#scenePane').innerHTML=`<article class="text-card locked-text-card"><div class="text-card-head locked-text-head"><div><span class="text-no">课文 ${e(s.n)} · ${e(s.title)}</span><h3>${e(s.vn_title)}</h3></div><button class="ghost-btn" onclick='speak(${JSON.stringify(whole)})'>🔊 Nghe toàn bài</button></div><div class="locked-transcript">${s.lines.map((x,i)=>`<section class="locked-line"><div class="locked-line-top"><span class="locked-line-no">${i+1}</span>${x.speaker?`<b class="locked-speaker">${e(x.speaker)}</b>`:''}<button class="locked-line-audio" onclick='speak(${JSON.stringify(x.zh)})' aria-label="Nghe câu ${i+1}">🔊</button></div><div class="locked-zh">${e(x.zh)}</div><div class="locked-py">${e(shownPinyin(id,s.n,i+1,x))}</div><div class="locked-vi">${e(x.vi)}</div></section>`).join('')}</div></article>`;
 };
 document.documentElement.dataset.hsk4LockedTextUi='20260815-2';
 })();

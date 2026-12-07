@@ -127,7 +127,9 @@
   if(typeof renderGrammar==='function'){
     const base=renderGrammar;
     renderGrammar=function(){base();const list=document.getElementById('grammarList');if(!list||typeof L==='undefined')return;
-      const p=L.phonetics?.[0];if(p){const box=document.createElement('section');box.className='audit-block phonetics-block';box.innerHTML=`<div class="audit-block-head"><b>语音 · NGỮ ÂM</b><span>教材重点</span></div><h3>${esc(p.title)}</h3><div class="audit-vn-title">${esc(p.vn)}</div><ol>${p.points.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`;list.prepend(box);}
+      // Lessons 1–2 keep phonetics as standard grammar cards (already rendered by base);
+      // later lessons may also carry an editorial points-list supplement.
+      const p=L.phonetics?.find(item=>Array.isArray(item?.points)&&item.points.length);if(p){const box=document.createElement('section');box.className='audit-block phonetics-block';box.innerHTML=`<div class="audit-block-head"><b>语音 · NGỮ ÂM</b><span>教材重点</span></div><h3>${esc(p.title)}</h3><div class="audit-vn-title">${esc(p.vn)}</div><ol>${p.points.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`;list.prepend(box);}
       if(L.culture){const c=L.culture,box=document.createElement('section');box.className='audit-block culture-block';box.innerHTML=`<div class="audit-block-head"><b>文化 · VĂN HÓA</b><span>Bài ${L.id}</span></div><h3>${esc(c.title)}</h3><div class="audit-vn-title">${esc(c.vn_title)}</div><p>${esc(c.body)}</p><p class="audit-vn-body">${esc(c.vn)}</p>`;list.appendChild(box);}
       const chip=document.getElementById('grammarChip');if(chip&&p)chip.textContent=`${L.grammar.length} điểm + ngữ âm`;
     };
