@@ -1,3 +1,4 @@
+import {listeningActivityDisplay,listeningOptionDisplay,listeningFeedbackDisplay} from "./listening-textbook-errata.ts";
 import {createActivityCard,createFeedbackEpoch} from '../../hsk1-app/src/shared/activity-card.ts';
 import {archivedActivities,archivedActivityContext} from './activity-history.ts';
 import {fieldSourcesNeedNotes,sharedRowSource} from './activity-provenance.ts';
@@ -91,6 +92,7 @@ export function mountLesson(
   });
   let extraCleanup = () => {};
   function activity(a: TextbookActivity) {
+    a = listeningActivityDisplay(a);
     const {card:wrap,fields,feedback} = createActivityCard(document,a.id);
     wrap.append(el("h3", a.title));
     if(a.audioTrack)wrap.append(c.audioControl(a.audioTrack,copy("听本篇原音","Nghe âm thanh gốc bài này")));
@@ -143,10 +145,11 @@ export function mountLesson(
         empty.value = "";
         select.append(empty);
         for (const option of f.options ?? []) {
+          const visible = listeningOptionDisplay(f,option);
           const o = el(
             "option",
-            option.zh +
-              (option.vi && option.vi !== option.zh ? " · " + option.vi : ""),
+            visible.zh +
+              (visible.vi && visible.vi !== visible.zh ? " · " + visible.vi : ""),
           );
           o.value = option.zh;
           select.append(o);
@@ -208,6 +211,7 @@ export function mountLesson(
         const value = values[f.id];
         if (f.assessment === "official" && f.answer !== undefined) {
           const accepted = Array.isArray(f.answer) ? f.answer : [f.answer];
+          const visibleAccepted = accepted.map(key=>listeningFeedbackDisplay(f,key));
           const correct =
             typeof value === "string" &&
             accepted.some((x) => norm(x) === norm(value));
@@ -227,8 +231,8 @@ export function mountLesson(
             el(
               "p",
               copy(
-                "参考答案：" + accepted.join(" / "),
-                "Đáp án: " + accepted.join(" / "),
+                "参考答案：" + visibleAccepted.join(" / "),
+                "Đáp án: " + visibleAccepted.join(" / "),
               ),
             ),
           );

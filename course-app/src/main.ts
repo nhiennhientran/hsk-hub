@@ -1,3 +1,5 @@
+import { orderingStudentPrompt } from "./ordering-student-prompt.ts";
+import vocabStudentPromptData from "./vocab-student-prompts.json";
 import {commitCourseActivity} from './activity-commit.ts';
 import {commitCourseAttempt} from './attempt-commit.ts';
 import {sharedLessonAccessible,sharedLessonComplete,hsk1LessonAccessible} from './access-policy.ts';
@@ -754,10 +756,11 @@ function renderHomework(l: Lesson, independent = false) {
     const field = el("fieldset", undefined, "question");
     field.dataset.questionId = q.id;
     field.disabled = draftBlocked;
-    const legend = el(
-      "legend",
-      copy(`${index + 1}. ${q.prompt.zh}`, `${index + 1}. ${q.prompt.vi}`),
-    );
+    const prompt = q.part === "ordering" ? orderingStudentPrompt(q) : q.prompt;
+    const vocabStudentPrompts: Partial<Record<string, string>> = vocabStudentPromptData;
+    const vi = q.part === "vocabGrammar" ? vocabStudentPrompts[q.id] ?? prompt.vi : prompt.vi;
+    const zh = `${index + 1}. ${prompt.zh}`;
+    const legend = el("legend", vi ? copy(zh, `${index + 1}. ${vi}`) : zh);
     field.append(legend);
     if (q.stem) field.append(el("p", q.stem, "question-stem"));
     if (q.audioTrack) field.append(audioControl(q.audioTrack));

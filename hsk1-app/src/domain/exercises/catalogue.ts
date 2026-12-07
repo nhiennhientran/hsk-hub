@@ -1,4 +1,5 @@
 import type { Answer } from '../types.ts';
+import { reviewedListeningPrompt } from '../../services/content/listening-errata.ts';
 
 export type ExerciseSet = 'original' | 'pilot' | 'homework-review';
 export type ExerciseFilter = 'all' | 'wrong' | 'due';
@@ -58,7 +59,7 @@ export function createExerciseCatalogue(legacyInput: unknown, bankInput: unknown
       }
     }
   }
-  for (const raw of input.tasks) { const q = validateTask(raw); if (!q.id.startsWith('legacy:') || tasks.has(q.id)) fail(); tasks.set(q.id, q); }
+  for (const raw of input.tasks) { const q = validateTask(raw); if (!q.id.startsWith('legacy:') || tasks.has(q.id)) fail(); tasks.set(q.id, q.kind === 'choice' && q.audio ? freeze(reviewedListeningPrompt(q)) : q); }
   for (const raw of input.entries) {
     if (!row(raw) || !text(raw.id) || !text(raw.oldId) || !['original', 'pilot'].includes(String(raw.set)) || !Object.hasOwn(exerciseGroupLabels, String(raw.group)) || !validLesson(raw.lesson) || !text(raw.authorityId) || !row(raw.source)) fail();
     const task = tasks.get(raw.authorityId); if (!task || task.lesson !== raw.lesson || (raw.set === 'pilot' && raw.lesson !== 9)) fail();

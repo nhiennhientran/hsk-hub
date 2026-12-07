@@ -1,4 +1,5 @@
 import {courseAssetBase} from './asset-base.ts';
+import { reviewedListeningPrompt } from './listening-errata.ts';
 import content from '../../../content/homework30-bank.json' with { type: 'json' };
 import type { ChoiceQuestion, SortQuestion, TranslationQuestion, HomeworkLesson, QuestionSource } from './homework.ts';
 import { HOMEWORK30_VERSION, HOMEWORK30_PARTS, HOMEWORK30_COUNTS } from '../../domain/homework30/engine.ts';
@@ -45,7 +46,11 @@ export function validateHomework30Bank(value: unknown): readonly Homework30Lesso
   return value.lessons as unknown as readonly Homework30Lesson[];
 }
 let bank: readonly Homework30Lesson[] | undefined;
-export function getHomework30Bank(): readonly Homework30Lesson[] { return bank ??= validateHomework30Bank(content); }
+export function getHomework30Bank(): readonly Homework30Lesson[] {
+  return bank ??= validateHomework30Bank(content).map(lesson => ({
+    ...lesson, listening: lesson.listening.map(reviewedListeningPrompt)
+  }));
+}
 export async function loadHomework30Bank(signal: AbortSignal): Promise<readonly Homework30Lesson[]> { signal.throwIfAborted(); return getHomework30Bank(); }
 export function homework30Audio(question: Homework30ListeningQuestion, base = courseAssetBase()): AudioRequest {
   return { url: new URL(`course-assets/audio/${question.audio.track}.mp3`, base).href, start: question.audio.start, end: question.audio.end, label: `第${question.lesson}课 · Bài ${question.lesson} · ${question.prompt}`, sourceKind: 'segment' };
